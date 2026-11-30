@@ -3,7 +3,8 @@
 A class timetable, study tracker, weekly planner and homework diary built for Irish
 sixth years.
 It is an installable web app (PWA): plain HTML, CSS and JavaScript, no build step,
-no accounts, no server. Everything is stored on the device in `localStorage`.
+no build step. Everything is stored on the device in `localStorage`, and — if you sign
+in to sync — copied live to your other devices through a free Supabase project.
 
 ## Run it
 
@@ -240,6 +241,7 @@ nothing to push from — which is why the scheduling above is done on the device
 | `app.js` | State, rendering, timetable, planner, syllabus, timer, reminder scheduling |
 | `syllabus.js` | The specification catalogue: strands, topics, exam weights, common textbooks |
 | `store.js` | IndexedDB reminder queue shared with the service worker |
+| `sync.js` | Sign-in by emailed code, and live sync between devices through Supabase |
 | `sw.js` | Offline cache, background reminders, notification clicks, push |
 | `manifest.webmanifest` | Install metadata |
 | `icon.svg`, `icon-maskable.svg`, `badge.svg` | The logo, as drawn |
@@ -247,7 +249,7 @@ nothing to push from — which is why the scheduling above is done on the device
 
 ### Updates
 
-Every change to `app.js`, `app.css`, `store.js` or `syllabus.js` needs the `?v=` number
+Every change to `app.js`, `app.css`, `store.js`, `sync.js` or `syllabus.js` needs the `?v=` number
 raised in `index.html` and `sw.js`, along with the cache name in `sw.js`; the service
 worker serves its saved copy otherwise. When a new version has installed, an open app
 reloads itself onto it if nothing is in progress — no sheet open, no timer running —
@@ -256,9 +258,48 @@ checks for a new version when it is brought back to the front, at most once an h
 
 ## Data
 
-Nothing leaves the device. Setup → *Export backup* writes a JSON file; *Import backup*
-restores it on another phone or browser. Clearing site data wipes everything, so export
-before you switch device.
+Nothing leaves the device unless you sign in to sync. Setup → *Export backup* writes a
+JSON file; *Import backup* restores it on another phone or browser. Clearing site data
+wipes everything on that device, so export (or sync) before you switch device.
+
+### Sync between devices
+
+Setup → *Sync with your phone*: type your email and Supabase emails a *Sign in* link.
+On a computer (or Android), click it: the app opens signed in. On an iPhone, press and
+hold the link, *Copy Link*, and paste it into the box the app shows — a tapped link would
+open Safari, which keeps its data apart from the installed app. Do this on each device
+with the same email, and what you add on one appears on the others within a couple of
+seconds while they are open, or as soon as they are next opened.
+
+- The first device to sign in puts its data into the account. A device that signs in
+  later and already has its own data asks: *Use the account's data* (replace this
+  device's — right for a new phone) or *Combine* (keep both; subjects set up on both
+  can then appear twice). A device with nothing of its own just takes the account's.
+- The data is split into small pieces (each homework, session, subject, rating,
+  timetable class...), and only pieces that changed are sent. Deletes are passed on too.
+- Offline, changes wait and go up when the device is back online. If the same thing was
+  changed on two devices in the meantime, the device that syncs last wins; different
+  things changed on each are all kept.
+- Theme, text size, readable font, the backup date and the study timer stay per device.
+- Reminders come from each device's own copy, so a device with notifications on reminds
+  you whether the homework was added there or elsewhere.
+- *Reset everything* and *Import backup* now say that they change every synced device.
+- Signing out keeps the data on the device; it just stops syncing.
+- When synced in the last week, Today stops asking for a backup file.
+
+The server side is one table, `public.records` (user, key, data, deleted, updated_at),
+in the Supabase project `sixth-year` (region eu-west-1). Row-level security means a
+signed-in user can only read and write their own rows; nobody else, signed in or not,
+can see them. The key in `sync.js` is the project's *publishable* key, which is meant to
+be public. Live updates use Supabase Realtime; if that is down, each open device still
+checks every minute. Free Supabase projects pause after a week with no use at all —
+if sync says it cannot reach the server, restore the project from the Supabase dashboard.
+
+The link takes you to the project's *Site URL* (Dashboard → Authentication → URL
+Configuration), set to `https://walshdnk65-stack.github.io/sixth-year/`; if the app ever
+moves, change it there. Supabase's built-in email sender only delivers to the project
+owner's address and only a few emails an hour, which is fine for one student; a custom
+SMTP sender lifts both limits (and lets the email be edited to send a code instead).
 
 Importing replaces everything in the app, so it asks first and says when the backup was
 made. A backup from an older version is brought up to date as it comes in, and a file

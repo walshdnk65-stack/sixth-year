@@ -1,5 +1,6 @@
 /* Sixth Year — study planner, homework diary and reminders for Leaving Cert students.
-   Plain JavaScript, no build step. All data lives in localStorage on the device. */
+   Plain JavaScript, no build step. All data lives in localStorage on the device,
+   and is copied to the student's other devices when they sign in to sync (sync.js). */
 (function () {
   'use strict';
 
@@ -186,7 +187,9 @@
     sylSubject: null,
     openChaps: {},
     openSecs: {},      // syllabus sections the student has opened: 'contents|sub' or 'strand|sub|strand'
-    ttDay: defaultTtDay()
+    ttDay: defaultTtDay(),
+    syncEmail: '',     // sign-in to sync: the email typed, and whether the code step is showing
+    syncStep: null
   };
 
   /* Weekends land on Monday, since that is the next day with classes. */
@@ -248,6 +251,7 @@
   var saveTimer = null;
   function save(skipReminders) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { toast('Could not save — storage is full'); }
+    if (window.Sync) Sync.changed();
     if (!skipReminders) {
       clearTimeout(saveTimer);
       saveTimer = setTimeout(rebuildReminders, 400);
@@ -818,7 +822,7 @@
       el.innerHTML = '<div class="banner warn"><span>Safari clears this app’s data after 7 days without a visit. ' +
         'Add it to your Home Screen (Share → Add to Home Screen) and it is kept.</span>' +
         '<button class="btn small subtle" data-action="backup-now">Back up</button></div>';
-    } else if (worthBackingUp() && (age === null || age >= 30)) {
+    } else if (worthBackingUp() && !syncedRecently() && (age === null || age >= 30)) {
       el.innerHTML = '<div class="banner"><span>' + (age === null ? 'No backup yet' : 'Last backup ' + age + ' days ago') +
         ' — a lost phone takes the year’s ratings with it.</span>' +
         '<button class="btn small primary" data-action="backup-now">Back up</button></div>';
@@ -826,8 +830,18 @@
       el.innerHTML = '';
     }
   }
+  /* Synced in the last week: the account holds a copy, so no nagging about backups. */
+  function syncedRecently() {
+    return !!(window.Sync && Sync.signedIn() && Date.now() - Sync.status().at < 7 * 864e5);
+  }
+
   function renderDataStatus() {
-    var st = $('#dataStatus'), inst = $('#installStatus');
+    var st = $('#dataStatus'), inst = $('#installStatus'), hint = $('#dataHint');
+    if (hint) {
+      hint.textContent = window.Sync && Sync.signedIn()
+        ? 'Your data is kept on this device and in your sync account. A backup file now and then is still a good idea.'
+        : 'Everything stays on this device — nothing is uploaded unless you turn on sync above. Export a backup before changing phone or clearing your browser.';
+    }
     if (st) {
       var age = backupAgeDays();
       var base = age === null ? 'No backup exported yet.' : 'Last backup: ' + (age === 0 ? 'today' : age === 1 ? 'yesterday' : age + ' days ago') + '.';
@@ -2151,8 +2165,123 @@
 
   /* ---------------- Setup ---------------- */
 
+  /* ------------------------------------------------------------------ *
+   * Sync between devices (the work itself is in sync.js)
+   * ------------------------------------------------------------------ */
+
+  function agoText(t) {
+    var s = Math.round((Date.now() - t) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    var d = new Date(t);
+    return (daysBetween(d, new Date()) === 0 ? 'today' : fmtDate(d.toISOString())) + ' at ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function renderSync() {
+    var el = $('#syncBody');
+    if (!el) return;
+    if (!window.Sync) { el.innerHTML = '<p class="hint">Sync could not load. Check your connection and reopen the app.</p>'; return; }
+    var st = Sync.status();
+    if (Sync.signedIn()) {
+      var line = st.phase === 'syncing' ? 'Syncing…'
+        : st.phase === 'offline' ? 'Offline — changes will sync when you are back online.'
+        : st.phase === 'error' ? 'Could not sync: ' + st.error
+        : st.at ? 'Last synced ' + agoText(st.at) + '.' : 'Not synced yet.';
+      el.innerHTML =
+        '<p class="hint">Signed in as <b>' + esc(Sync.email()) + '</b>. What you add here shows up on your other signed-in devices within seconds, and theirs here.</p>' +
+        '<p class="sync-line' + (st.phase === 'error' ? ' bad' : '') + '">' + esc(line) + '</p>' +
+        '<div class="row"><button class="btn subtle grow" data-action="sync-now">Sync now</button>' +
+        '<button class="btn ghost" data-action="sync-signout">Sign out</button></div>';
+    } else if (ui.syncStep === 'link') {
+      el.innerHTML =
+        '<p class="hint">We emailed a sign-in link to <b>' + esc(ui.syncEmail) + '</b>. It can take a minute — check spam too.</p>' +
+        '<ul class="sync-steps">' +
+          '<li><b>On a computer:</b> open the email and click <i>Sign in</i>. The app opens, signed in.</li>' +
+          '<li><b>On an iPhone:</b> in the email, press and hold <i>Sign in</i>, tap <i>Copy Link</i>, then paste it below.</li>' +
+        '</ul>' +
+        '<label class="field"><span>Link from the email</span><input id="syncLink" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link here"></label>' +
+        '<div class="row" style="margin-top:12px"><button class="btn primary grow" data-action="sync-verify">Sign in</button>' +
+        '<button class="btn ghost" data-action="sync-restart">Different email</button></div>';
+    } else {
+      el.innerHTML =
+        '<p class="hint">Sign in with the same email on your computer and your phone, and everything stays the same on both, live.' +
+          (st.error ? ' <b>' + esc(st.error) + '</b>' : '') + '</p>' +
+        '<label class="field"><span>Email</span><input id="syncEmail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="' + esc(ui.syncEmail || '') + '"></label>' +
+        '<div class="row" style="margin-top:12px"><button class="btn primary block" data-action="sync-send">Email me a sign-in link</button></div>';
+    }
+  }
+
+  function syncError(e) {
+    if (!e || e instanceof TypeError || !navigator.onLine) return 'No internet connection — try again when you are online.';
+    if (e.status === 429) return 'Too many tries — wait a few minutes, then try again.';
+    if (e.status === 400 || e.status === 403) return /expired|invalid/i.test(e.message) ? 'That link has expired or was already used — send a new one.' : e.message;
+    return e.message || 'Something went wrong — try again.';
+  }
+
+  /* First sign-in on a device whose account already has data from elsewhere. */
+  var syncChoice = null;
+  function askSyncChoice() {
+    return new Promise(function (resolve) {
+      openModal('Your account already has data',
+        '<p class="hint">Another device has already saved its data to this account. What should this device have?</p>' +
+        '<p class="hint"><b>Use the account’s data</b> — replace what is on this device with it. Best for a new phone.</p>' +
+        '<p class="hint"><b>Combine both</b> — keep this device’s things as well and add them to the account. Subjects set up on both can then appear twice.</p>',
+        '<button class="btn ghost" data-action="sync-choice" data-choice="">Cancel</button>' +
+        '<button class="btn subtle" data-action="sync-choice" data-choice="combine">Combine</button>' +
+        '<button class="btn primary" data-action="sync-choice" data-choice="replace">Use account’s data</button>');
+      syncChoice = resolve;   // set after opening, which settles any earlier question
+    });
+  }
+  function settleSyncChoice(choice) {
+    var f = syncChoice;
+    syncChoice = null;
+    if (f) f(choice);
+  }
+
+  /* Has this device got anything of the student's own on it? */
+  function hasOwnData(s) {
+    return !!(s.homework.length || s.sessions.length || s.results.length || s.courses.length || s.plan.length ||
+      Object.keys(s.topics).length || Object.keys(s.timetable.classes).length || s.seeded || s.profile.name);
+  }
+
+  /* An empty app, keeping only what belongs to this device. */
+  function blankState(cur) {
+    var b = defaults();
+    b.subjects = [];
+    Sync.deviceKeys.forEach(function (k) { if (k in cur.profile) b.profile[k] = cur.profile[k]; });
+    b.timer = cur.timer;
+    return b;
+  }
+
+  function adoptSynced(s) {
+    adoptState(normalise(s));
+    save();
+  }
+
+  function startSync() {
+    if (!window.Sync) return;
+    Sync.init({
+      getState: function () { return state; },
+      adopt: adoptSynced,
+      blank: blankState,
+      hasContent: hasOwnData,
+      askFirst: askSyncChoice,
+      toast: toast,
+      /* Typing on the page: new data would redraw it under the student's fingers. */
+      isBusy: function () {
+        var a = document.activeElement;
+        return !!(a && a.matches && a.matches('main input:not([type=checkbox]), main textarea, main select'));
+      },
+      onStatus: function () {
+        if (ui.view === 'setup') { renderSync(); renderDataStatus(); }
+        if (ui.view === 'today') renderDataGuard();
+      }
+    });
+  }
+
   function renderSetup() {
     var p = state.profile, n = state.notify;
+    renderSync();
     renderDataStatus();
     $('#setName').value = p.name;
     $('#setExam').value = p.examDate;
@@ -2218,6 +2347,7 @@
   }
 
   function openModal(title, body, foot, onOpen) {
+    settleSyncChoice(null);   // another sheet replacing the sync question counts as Cancel
     var modal = $('#modal');
     if ($('#modalBack').hidden) sheetOpener = document.activeElement;
     modal.innerHTML =
@@ -2232,6 +2362,7 @@
     if (onOpen) onOpen(modal);
   }
   function closeModal() {
+    settleSyncChoice(null);   // closed any other way than its buttons: Cancel
     $('#modalBack').hidden = true;
     $('#modal').innerHTML = '';
     document.body.style.overflow = '';
@@ -2814,7 +2945,8 @@
       } catch (e) { toast('That file could not be read'); return; }
 
       var made = incoming.profile.lastBackup ? ' from ' + fmtDate(incoming.profile.lastBackup) : '';
-      if (!confirm('Replace everything in the app with this backup' + made + '? What is here now will be gone.')) return;
+      if (!confirm('Replace everything in the app with this backup' + made + '? What is here now will be gone' +
+        (window.Sync && Sync.signedIn() ? ', here and on your other synced devices.' : '.'))) return;
 
       /* A timer that was running when the backup was made is not still running. */
       if (incoming.timer) {
@@ -3112,6 +3244,61 @@
         $('#mDue').dataset.touched = '1';
         checkDueDate();
         break;
+      case 'sync-send': {
+        var em = $('#syncEmail').value.trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { toast('Type your email address first'); break; }
+        el.disabled = true;
+        el.textContent = 'Sending…';
+        Sync.sendLink(em).then(function () {
+          ui.syncEmail = em;
+          ui.syncStep = 'link';
+          renderSync();
+        }, function (e) {
+          el.disabled = false;
+          el.textContent = 'Email me a sign-in link';
+          toast(syncError(e));
+        });
+        break;
+      }
+      case 'sync-verify': {
+        var link = $('#syncLink').value.trim();
+        if (!link) { toast('Paste the link from the email first'); break; }
+        el.disabled = true;
+        el.textContent = 'Signing in…';
+        Sync.useLink(link).then(function () {
+          ui.syncStep = null;
+          renderSync();
+        }, function (e) {
+          if (Sync.signedIn()) { ui.syncStep = null; renderSync(); return; }   // signed in; the first sync failed and will retry
+          el.disabled = false;
+          el.textContent = 'Sign in';
+          toast(syncError(e));
+        });
+        break;
+      }
+      case 'sync-restart':
+        ui.syncStep = null;
+        renderSync();
+        break;
+      case 'sync-now':
+        Sync.now();
+        break;
+      case 'sync-signout':
+        if (confirm('Sign out of sync on this device? Your data stays here, but changes stop syncing.')) {
+          Sync.signOut();
+          renderSync();
+          renderDataStatus();
+        }
+        break;
+      case 'sync-choice': {
+        var pick = el.dataset.choice || null;
+        var f = syncChoice;
+        syncChoice = null;   // so closing the sheet does not count as Cancel
+        closeModal();
+        if (f) f(pick);
+        break;
+      }
+
       case 'pick-class-due':
         $('#mDue').value = localDatetimeValue(new Date(+el.dataset.at));
         $('#duePick').innerHTML = '';
@@ -3384,7 +3571,9 @@
     $('#btnImport').addEventListener('click', function () { $('#importFile').click(); });
     $('#importFile').addEventListener('change', function () { if (this.files[0]) importData(this.files[0]); this.value = ''; });
     $('#btnReset').addEventListener('click', function () {
-      if (confirm('Delete all subjects, homework, sessions and plans on this device?')) {
+      if (confirm(window.Sync && Sync.signedIn()
+        ? 'Delete all subjects, homework, sessions and plans — on this device and on every device signed in to sync?'
+        : 'Delete all subjects, homework, sessions and plans on this device?')) {
         adoptState(defaults());
         save();
         toast('Everything cleared');
@@ -3403,6 +3592,14 @@
          so its note is kept and a session started from Today returns there. */
       if (!$('#modalBack').hidden) { if ($('#wrapNote')) finishWrapUp(); else closeModal(); }
       else if (document.body.classList.contains('focus-on')) focusMode(false);
+    });
+
+    /* Enter in the sync sign-in boxes does what the button beside them does. */
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || !e.target.id) return;
+      var act = { syncEmail: 'sync-send', syncLink: 'sync-verify' }[e.target.id];
+      var btn = act && $('[data-action="' + act + '"]');
+      if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
     });
 
     window.addEventListener('pagehide', flushTyping);
@@ -3452,6 +3649,7 @@
 
     watchForUpdates();
     initServiceWorker().then(rebuildReminders);
+    startSync();
 
     /* Foreground safety net: check reminders every half minute. The page does it
        alone — asking the worker to check the same queue as well only risked the

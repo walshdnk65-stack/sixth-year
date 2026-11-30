@@ -13,7 +13,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./app.css?v=22">
+<link rel="stylesheet" href="./app.css?v=23">
 </head>
 <body>
 
@@ -351,10 +351,15 @@
       </div>
 
       <div class="card">
+        <div class="card-head"><h2>Sync with your phone</h2></div>
+        <div id="syncBody"></div>
+      </div>
+
+      <div class="card">
         <div class="card-head"><h2>Your data</h2></div>
-        <p class="hint">
-          Everything stays on this device — nothing is uploaded. Export a backup before
-          changing phone or clearing your browser.
+        <p class="hint" id="dataHint">
+          Everything stays on this device — nothing is uploaded unless you turn on sync above.
+          Export a backup before changing phone or clearing your browser.
         </p>
         <div class="row">
           <button class="btn subtle grow" id="btnExport">Export backup</button>
@@ -394,8 +399,9 @@
 <div class="modal-back" id="modalBack" hidden><div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./syllabus.js?v=22"></script>
-<script src="./store.js?v=22"></script>
-<script src="./app.js?v=22"></script>
+<script src="./syllabus.js?v=23"></script>
+<script src="./store.js?v=23"></script>
+<script src="./sync.js?v=23"></script>
+<script src="./app.js?v=23"></script>
 </body>
 </html>
