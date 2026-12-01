@@ -2707,29 +2707,42 @@
   }
 
   /* An installed app can sit open for days without ever loading a page, which
-     is when the browser would look for a new version; so ask when it comes back
-     to the front, at most once an hour. */
-  var lastUpdateCheck = Date.now();
+     is when the browser would look for a new version; so ask whenever it comes
+     back to the front (an iPhone mostly resumes the app rather than reopening
+     it), at most every few minutes. */
+  var lastUpdateCheck = 0;
   function checkForUpdate() {
-    if (!swReg || !swReg.update || Date.now() - lastUpdateCheck < 3600e3) return;
+    if (!swReg || !swReg.update || Date.now() - lastUpdateCheck < 5 * 60e3) return;
     lastUpdateCheck = Date.now();
     swReg.update().catch(function () { /* offline: try again next time */ });
   }
 
   /* When a new version has installed and taken over, load it there and then if
-     nothing is in progress. Mid-session or with a sheet open it is left alone
-     and arrives the next time the app is opened. */
+     nothing is in progress. Mid-session or with a sheet open it waits, and is
+     loaded the next time the app comes back to the front with nothing going on. */
+  var updateWaiting = false, reloading = false;
+  function applyUpdate() {
+    if (!updateWaiting || reloading) return;
+    if (!$('#modalBack').hidden || document.body.classList.contains('focus-on') || timerState().running) return;
+    reloading = true;
+    flushTyping();
+    location.reload();
+  }
   function watchForUpdates() {
     if (!navigator.serviceWorker) return;
     var hadController = !!navigator.serviceWorker.controller;
-    var reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (!hadController) { hadController = true; return; }   // first install: nothing to update from
-      if (reloading || !$('#modalBack').hidden || document.body.classList.contains('focus-on') || timerState().running) return;
-      reloading = true;
-      flushTyping();
-      location.reload();
+      updateWaiting = true;
+      applyUpdate();
     });
+  }
+
+  /* The version this page was loaded as, from app.js's ?v=, so Setup can show it. */
+  function appVersion() {
+    var s = document.querySelector('script[src*="app.js"]');
+    var m = s && /[?&]v=(\d+)/.exec(s.src);
+    return m ? m[1] : '';
   }
 
   function requestPeriodicSync() {
@@ -3669,6 +3682,7 @@
         render();
         if (timerState().running) runTicker();
         if (document.body.classList.contains('focus-on')) requestWakeLock();
+        applyUpdate();
         checkForUpdate();
       }
     });
@@ -3706,6 +3720,8 @@
       navigator.storage.persist().catch(function () {});
     }
 
+    var ver = $('#appVersion');
+    if (ver && appVersion()) ver.textContent = 'App version ' + appVersion() + '.';
     watchForUpdates();
     initServiceWorker().then(rebuildReminders);
     startSync();
