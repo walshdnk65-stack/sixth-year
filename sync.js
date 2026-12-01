@@ -45,12 +45,15 @@
   }
   function auth() { return readJSON(AUTH_KEY); }
   function signedIn() { var a = auth(); return !!(a && a.refresh_token && a.user && a.user.id); }
+  /* The account whose data this device shares: its own, or — for a device
+     linked with a code — the account of the device that made the code. */
+  function accountId(a) { a = a || auth(); return a ? (a.account || a.user.id) : null; }
 
   function readMeta() {
     var a = auth(), m = readJSON(META_KEY);
     /* A different account, or none recorded: start the comparison afresh. */
-    if (!m || !a || m.uid !== a.user.id || typeof m.base !== 'object') {
-      m = { uid: a ? a.user.id : null, base: {}, cursor: null, synced: false, at: 0 };
+    if (!m || !a || m.uid !== accountId(a) || typeof m.base !== 'object') {
+      m = { uid: accountId(a), base: {}, cursor: null, synced: false, at: 0 };
     }
     return m;
   }
@@ -170,14 +173,17 @@
     });
   }
 
-  function keepSession(res) {
+  function keepSession(res, link) {
     if (!res || !res.access_token || !res.refresh_token || !res.user) throw new HttpError(500, { message: 'No session came back' });
+    var prev = auth();
     var a = {
       access_token: res.access_token,
       refresh_token: res.refresh_token,
       expires_at: res.expires_at || Math.floor(Date.now() / 1000) + (res.expires_in || 3600),
-      user: { id: res.user.id, email: res.user.email }
+      user: { id: res.user.id, email: res.user.email || '' }
     };
+    if (link) { a.account = link.account_id; a.accountEmail = link.email || ''; }
+    else if (prev && prev.user && prev.user.id === a.user.id && prev.account) { a.account = prev.account; a.accountEmail = prev.accountEmail; }
     writeJSON(AUTH_KEY, a);
     return a;
   }
@@ -386,7 +392,7 @@
     clearTimeout(wsWait);
     token().then(function (t) {
       if (ws || !signedIn()) return;
-      var uid = auth().user.id;
+      var uid = accountId();
       ws = new WebSocket(SERVER.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(API_KEY) + '&vsn=1.0.0');
       ws.onopen = function () {
         wsRetry = 0;
@@ -434,7 +440,12 @@
      the app instead — needed on an iPhone, where a tapped link opens Safari
      rather than the installed app — the app trades it for a session itself. */
   function sendLink(email) {
-    return request('/auth/v1/otp', { method: 'POST', body: { email: cleanEmail(email), create_user: true } });
+    /* Say exactly where the link should come back to. Left out, Supabase falls back
+       on the page that asked — and the browser only tells it the site's root
+       (walshdnk65-stack.github.io/), not the app's own folder, which is a 404. */
+    var back = location.origin + location.pathname.replace(/[^/]*$/, '');
+    return request('/auth/v1/otp?redirect_to=' + encodeURIComponent(back),
+      { method: 'POST', body: { email: cleanEmail(email), create_user: true } });
   }
 
   function linkError(msg) { return new HttpError(400, { message: msg }); }
@@ -467,6 +478,45 @@
       if (type === 'email' || (e.status !== 400 && e.status !== 403)) throw e;
       return request('/auth/v1/verify', { method: 'POST', body: { type: 'email', token_hash: tokenHash } }).catch(function () { throw e; });
     }).then(signedInWith);
+  }
+
+  /* Linking a phone with a code from a device that is already signed in — no
+     email needed, which matters on an iPhone: anything opened from an email
+     lands in Safari, whose storage is separate from the installed app.
+     The signed-in device asks the server for a one-use code (10 minutes). */
+  function makeCode() {
+    return api('/rest/v1/rpc/create_pair_code', { method: 'POST', body: {} }).then(function (code) {
+      if (typeof code !== 'string' || code.length !== 8) throw new HttpError(500, { message: 'No code came back' });
+      return code;
+    });
+  }
+
+  /* The new device gets a sign-in of its own with no email (an anonymous one),
+     then trades the code for a link to the account. A wrong code keeps that
+     sign-in, so trying again does not make another. */
+  var pendingDevice = null;
+  function useCode(code) {
+    var clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length !== 8) return Promise.reject(linkError('Type the 8-character code shown on your other device.'));
+    var start = pendingDevice && pendingDevice.expires_at * 1000 - Date.now() > 60e3
+      ? Promise.resolve(pendingDevice)
+      : request('/auth/v1/signup', { method: 'POST', body: {} }).then(function (res) {
+          pendingDevice = {
+            access_token: res.access_token, refresh_token: res.refresh_token, user: res.user,
+            expires_at: res.expires_at || Math.floor(Date.now() / 1000) + (res.expires_in || 3600)
+          };
+          return pendingDevice;
+        });
+    return start.then(function (device) {
+      return request('/rest/v1/rpc/claim_pair_code', { method: 'POST', body: { code: clean } }, device.access_token)
+        .then(function (link) {
+          pendingDevice = null;
+          keepSession(device, link);
+          writeMeta(null);
+          setStatus('syncing');
+          return syncNow();
+        });
+    });
   }
 
   function dropSession(message) {
@@ -546,7 +596,9 @@
     useLink: useLink,
     signOut: signOut,
     signedIn: signedIn,
-    email: function () { var a = auth(); return a && a.user ? a.user.email : ''; },
+    email: function () { var a = auth(); return a && a.user ? (a.user.email || a.accountEmail || '') : ''; },
+    makeCode: makeCode,
+    useCode: useCode,
     status: function () { return status; },
     deviceKeys: DEVICE_PROFILE.slice(),
     /* For tests and for the curious. */

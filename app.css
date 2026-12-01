@@ -1138,6 +1138,14 @@ body.focus-on .toast { top: calc(10px + env(safe-area-inset-top)); bottom: auto;
 .sync-line.bad { color: var(--danger); }
 .sync-steps { margin: 0 0 12px; padding-left: 18px; color: var(--dim); font-size: 13px; }
 .sync-steps li + li { margin-top: 6px; }
+.sync-sub { font-size: 12.5px; font-weight: 620; color: var(--dim); margin: 0 0 8px; }
+.pair-box { background: var(--info-soft); border-radius: var(--r); padding: 12px; margin-bottom: 10px; }
+.pair-code {
+  font: 650 30px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.12em;
+  text-align: center; padding: 12px; margin: 4px 0 10px;
+  background: var(--surface); border-radius: var(--r-sm); user-select: all;
+}
+.pair-input { text-transform: uppercase; letter-spacing: 0.12em; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

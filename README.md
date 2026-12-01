@@ -264,11 +264,19 @@ wipes everything on that device, so export (or sync) before you switch device.
 
 ### Sync between devices
 
-Setup → *Sync with your phone*: type your email and Supabase emails a *Sign in* link.
-On a computer (or Android), click it: the app opens signed in. On an iPhone, press and
-hold the link, *Copy Link*, and paste it into the box the app shows — a tapped link would
-open Safari, which keeps its data apart from the installed app. Do this on each device
-with the same email, and what you add on one appears on the others within a couple of
+**First device (the computer):** Setup → *Sync with your phone*, type your email, and
+Supabase emails a *Sign in* link. Click it and the app opens signed in. (If the email
+opens in a different browser from the one you use the app in, copy the link and paste
+it into the box the app shows instead.)
+
+**Phone:** no email. On the signed-in computer, tap *Link my phone*: it shows an
+8-character code, good once for 10 minutes. On the phone, open the installed app →
+Setup → *Sync with your phone* → *I have a code*, and type it in. This matters on an
+iPhone, where anything opened from an email lands in Safari, whose storage is separate
+from the app on the Home Screen — and holding a link to copy it shows a preview that
+uses the one-time link up.
+
+From then on, what you add on one device appears on the others within a couple of
 seconds while they are open, or as soon as they are next opened.
 
 - The first device to sign in puts its data into the account. A device that signs in
@@ -287,10 +295,15 @@ seconds while they are open, or as soon as they are next opened.
 - Signing out keeps the data on the device; it just stops syncing.
 - When synced in the last week, Today stops asking for a backup file.
 
-The server side is one table, `public.records` (user, key, data, deleted, updated_at),
+The server side is one table, `public.records` (account, key, data, deleted, updated_at),
 in the Supabase project `sixth-year` (region eu-west-1). Row-level security means a
-signed-in user can only read and write their own rows; nobody else, signed in or not,
-can see them. The key in `sync.js` is the project's *publishable* key, which is meant to
+signed-in device can only read and write its own account's rows; nobody else, signed in
+or not, can see them. A phone linked with a code signs in anonymously (Authentication →
+Sign In / Providers → *Allow anonymous sign-ins* must be on) and is recorded in
+`public.device_links` as belonging to the account; `public.account_id()` gives the
+account for whoever is asking. Codes are kept only as hashes in `public.pair_codes`,
+made by `create_pair_code()` and spent by `claim_pair_code()`; neither table can be read
+directly. The key in `sync.js` is the project's *publishable* key, which is meant to
 be public. Live updates use Supabase Realtime; if that is down, each open device still
 checks every minute. Free Supabase projects pause after a week with no use at all —
 if sync says it cannot reach the server, restore the project from the Supabase dashboard.

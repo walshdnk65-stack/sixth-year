@@ -189,7 +189,10 @@
     openSecs: {},      // syllabus sections the student has opened: 'contents|sub' or 'strand|sub|strand'
     ttDay: defaultTtDay(),
     syncEmail: '',     // sign-in to sync: the email typed, and whether the code step is showing
-    syncStep: null
+    syncStep: null,
+    pairCode: null,    // a code this device is showing for linking a phone, and when it runs out
+    pairUntil: 0,
+    pairTimer: null
   };
 
   /* Weekends land on Monday, since that is the next day with classes. */
@@ -2187,27 +2190,42 @@
         : st.phase === 'offline' ? 'Offline — changes will sync when you are back online.'
         : st.phase === 'error' ? 'Could not sync: ' + st.error
         : st.at ? 'Last synced ' + agoText(st.at) + '.' : 'Not synced yet.';
+      var showCode = ui.pairCode && Date.now() < ui.pairUntil;
       el.innerHTML =
-        '<p class="hint">Signed in as <b>' + esc(Sync.email()) + '</b>. What you add here shows up on your other signed-in devices within seconds, and theirs here.</p>' +
+        '<p class="hint">Signed in as <b>' + esc(Sync.email() || 'your account') + '</b>. What you add here shows up on your other signed-in devices within seconds, and theirs here.</p>' +
         '<p class="sync-line' + (st.phase === 'error' ? ' bad' : '') + '">' + esc(line) + '</p>' +
+        (showCode
+          ? '<div class="pair-box"><p class="hint">On your phone, open the app → <b>Setup</b> → <b>Sync with your phone</b> → <b>I have a code</b>, and type:</p>' +
+              '<div class="pair-code" aria-label="Code ' + esc(ui.pairCode.split('').join(' ')) + '">' + esc(ui.pairCode.slice(0, 4) + '-' + ui.pairCode.slice(4)) + '</div>' +
+              '<p class="hint" style="margin:0">It works once, for 10 minutes.</p>' +
+              '<div class="row" style="margin-top:10px"><button class="btn subtle block" data-action="sync-hide-code">Done</button></div></div>'
+          : '<div class="row" style="margin-bottom:8px"><button class="btn primary block" data-action="sync-make-code">Link my phone</button></div>') +
         '<div class="row"><button class="btn subtle grow" data-action="sync-now">Sync now</button>' +
         '<button class="btn ghost" data-action="sync-signout">Sign out</button></div>';
+    } else if (ui.syncStep === 'pair') {
+      el.innerHTML =
+        '<p class="hint">On your computer (or whichever device is already signed in), go to <b>Setup</b> → <b>Sync with your phone</b> → <b>Link my phone</b>. Type the code it shows:</p>' +
+        '<label class="field"><span>Code</span><input id="syncPair" class="pair-input" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH"></label>' +
+        '<div class="row" style="margin-top:12px"><button class="btn primary grow" data-action="sync-pair">Link this device</button>' +
+        '<button class="btn ghost" data-action="sync-restart">Back</button></div>';
     } else if (ui.syncStep === 'link') {
       el.innerHTML =
         '<p class="hint">We emailed a sign-in link to <b>' + esc(ui.syncEmail) + '</b>. It can take a minute — check spam too.</p>' +
         '<ul class="sync-steps">' +
-          '<li><b>On a computer:</b> open the email and click <i>Sign in</i>. The app opens, signed in.</li>' +
-          '<li><b>On an iPhone:</b> in the email, press and hold <i>Sign in</i>, tap <i>Copy Link</i>, then paste it below.</li>' +
+          '<li>Open the email <b>on this computer</b> and click <i>Sign in</i>. The app opens, signed in.</li>' +
+          '<li>For your phone, skip the email: once this computer is signed in, tap <i>Link my phone</i> here and type the code into the phone.</li>' +
         '</ul>' +
-        '<label class="field"><span>Link from the email</span><input id="syncLink" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link here"></label>' +
+        '<label class="field"><span>Or paste the link from the email</span><input id="syncLink" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link here"></label>' +
         '<div class="row" style="margin-top:12px"><button class="btn primary grow" data-action="sync-verify">Sign in</button>' +
         '<button class="btn ghost" data-action="sync-restart">Different email</button></div>';
     } else {
       el.innerHTML =
-        '<p class="hint">Sign in with the same email on your computer and your phone, and everything stays the same on both, live.' +
-          (st.error ? ' <b>' + esc(st.error) + '</b>' : '') + '</p>' +
+        '<p class="hint">Keep your computer and phone the same, live.' + (st.error ? ' <b>' + esc(st.error) + '</b>' : '') + '</p>' +
+        '<p class="sync-sub">Already signed in on another device?</p>' +
+        '<div class="row" style="margin-bottom:16px"><button class="btn primary block" data-action="sync-code-step">I have a code</button></div>' +
+        '<p class="sync-sub">First device (your computer)</p>' +
         '<label class="field"><span>Email</span><input id="syncEmail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="' + esc(ui.syncEmail || '') + '"></label>' +
-        '<div class="row" style="margin-top:12px"><button class="btn primary block" data-action="sync-send">Email me a sign-in link</button></div>';
+        '<div class="row" style="margin-top:12px"><button class="btn subtle block" data-action="sync-send">Email me a sign-in link</button></div>';
     }
   }
 
@@ -3280,6 +3298,47 @@
         ui.syncStep = null;
         renderSync();
         break;
+      case 'sync-code-step':
+        ui.syncStep = 'pair';
+        renderSync();
+        $('#syncPair').focus();
+        break;
+      case 'sync-pair': {
+        var pc = $('#syncPair').value;
+        if (pc.replace(/[^A-Za-z0-9]/g, '').length !== 8) { toast('Type the 8-character code from your other device'); break; }
+        el.disabled = true;
+        el.textContent = 'Linking…';
+        Sync.useCode(pc).then(function () {
+          ui.syncStep = null;
+          renderSync();
+        }, function (e) {
+          if (Sync.signedIn()) { ui.syncStep = null; renderSync(); return; }
+          el.disabled = false;
+          el.textContent = 'Link this device';
+          toast(e && e.body && e.body.error_code === 'anonymous_provider_disabled'
+            ? 'Linking with a code is not switched on yet — sign in with email instead.' : syncError(e));
+        });
+        break;
+      }
+      case 'sync-make-code':
+        el.disabled = true;
+        el.textContent = 'Getting a code…';
+        Sync.makeCode().then(function (code) {
+          ui.pairCode = code;
+          ui.pairUntil = Date.now() + 10 * 60e3;
+          renderSync();
+          clearTimeout(ui.pairTimer);
+          ui.pairTimer = setTimeout(function () { ui.pairCode = null; if (ui.view === 'setup') renderSync(); }, 10 * 60e3);
+        }, function (e) {
+          el.disabled = false;
+          el.textContent = 'Link my phone';
+          toast(syncError(e));
+        });
+        break;
+      case 'sync-hide-code':
+        ui.pairCode = null;
+        renderSync();
+        break;
       case 'sync-now':
         Sync.now();
         break;
@@ -3597,7 +3656,7 @@
     /* Enter in the sync sign-in boxes does what the button beside them does. */
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' || !e.target.id) return;
-      var act = { syncEmail: 'sync-send', syncLink: 'sync-verify' }[e.target.id];
+      var act = { syncEmail: 'sync-send', syncLink: 'sync-verify', syncPair: 'sync-pair' }[e.target.id];
       var btn = act && $('[data-action="' + act + '"]');
       if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
     });
