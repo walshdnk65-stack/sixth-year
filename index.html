@@ -13,7 +13,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./app.css?v=26">
+<link rel="stylesheet" href="./app.css?v=27">
 </head>
 <body>
 
@@ -238,6 +238,21 @@
       <div class="card">
         <div class="card-head"><h2>This week</h2><span class="side" id="weekTotal"></span></div>
         <div class="week" id="weekChart"></div>
+        <div class="month" id="monthCard">
+          <button class="month-toggle" data-action="toggle-month" aria-expanded="false" aria-controls="monthBody">
+            <span class="chev" aria-hidden="true"></span>
+            <span class="t">Last 30 days</span>
+            <span class="side" id="monthTotal"></span>
+          </button>
+          <div id="monthBody" hidden>
+            <div class="seg month-seg" role="group" aria-label="Chart style">
+              <button data-action="month-style" data-id="bar">Bar chart</button>
+              <button data-action="month-style" data-id="line">Line graph</button>
+            </div>
+            <div class="month-chart" id="monthChart"></div>
+            <p class="month-read" id="monthRead" aria-live="polite"></p>
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -400,9 +415,9 @@
 <div class="modal-back" id="modalBack" hidden><div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./syllabus.js?v=26"></script>
-<script src="./store.js?v=26"></script>
-<script src="./sync.js?v=26"></script>
-<script src="./app.js?v=26"></script>
+<script src="./syllabus.js?v=27"></script>
+<script src="./store.js?v=27"></script>
+<script src="./sync.js?v=27"></script>
+<script src="./app.js?v=27"></script>
 </body>
 </html>

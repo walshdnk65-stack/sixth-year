@@ -1,9 +1,9 @@
 /* Service worker: offline shell + reminders that fire when the app is closed. */
-importScripts('./store.js?v=26');
+importScripts('./store.js?v=27');
 
-var CACHE = 'sixth-year-v26';
+var CACHE = 'sixth-year-v27';
 var SHELL = [
-  './', './index.html', './app.css?v=26', './app.js?v=26', './store.js?v=26', './sync.js?v=26', './syllabus.js?v=26',
+  './', './index.html', './app.css?v=27', './app.js?v=27', './store.js?v=27', './sync.js?v=27', './syllabus.js?v=27',
   './manifest.webmanifest', './icon.svg', './icon-maskable.svg', './badge.svg',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './badge-96.png'
 ];

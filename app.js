@@ -178,6 +178,16 @@
    * State
    * ------------------------------------------------------------------ */
 
+  /* Small per-device view choices (not part of the data, so not synced or
+     backed up). Storage can be blocked, so a failed read just means defaults. */
+  var MONTH_PREF = 'sixth-year-month-chart';
+  function readPref(key) {
+    try { var v = JSON.parse(localStorage.getItem(key)); return isObj(v) ? v : null; } catch (e) { return null; }
+  }
+  function writePref(key, v) {
+    try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* not kept: fine */ }
+  }
+
   var state = load();
   var ui = {
     view: 'today',
@@ -192,8 +202,15 @@
     syncStep: null,
     pairCode: null,    // a code this device is showing for linking a phone, and when it runs out
     pairUntil: 0,
-    pairTimer: null
+    pairTimer: null,
+    monthOpen: false,  // the Stats "Last 30 days" fold-out: open or not, bars or line, and the day tapped
+    monthStyle: 'bar',
+    monthPick: null
   };
+  (function () {
+    var p = readPref(MONTH_PREF);
+    if (p) { ui.monthOpen = !!p.open; ui.monthStyle = p.style === 'line' ? 'line' : 'bar'; }
+  })();
 
   /* Weekends land on Monday, since that is the next day with classes. */
   function defaultTtDay() {
@@ -2006,6 +2023,7 @@
     }).join('');
     var weekMins = vals.reduce(function (a, b) { return a + b; }, 0);
     $('#weekTotal').textContent = dur(weekMins);
+    renderMonth(byDay);
 
     var last30 = minutesSince(30);
     var mins30 = last30.reduce(function (a, s) { return a + s.mins; }, 0);
@@ -2036,6 +2054,96 @@
     renderResults();
     renderPoints();
     renderCourses();
+  }
+
+  /* The last 30 days, ending today, folded away under the week chart. Bars are
+     plain blocks like the week; the line is an SVG stretched to the box, with
+     the dots laid over it in HTML so they stay round at any width. */
+  function monthDays(byDay) {
+    var today = startOfDay(new Date()), days = [];
+    for (var i = 29; i >= 0; i--) {
+      var d = addDays(today, -i);
+      days.push({ d: d, m: minutesOn(d, byDay) });
+    }
+    return days;
+  }
+
+  function dayName(d) {
+    var diff = daysBetween(d, new Date());
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Yesterday';
+    return DAY_SHORT[d.getDay()] + ' ' + d.getDate() + ' ' + d.toLocaleString('en-IE', { month: 'short' });
+  }
+
+  function renderMonth(byDay) {
+    var days = monthDays(byDay || minutesByDay());
+    var total = days.reduce(function (a, x) { return a + x.m; }, 0);
+    $('#monthTotal').textContent = total ? dur(total) : '';
+    $('.month-toggle').setAttribute('aria-expanded', String(ui.monthOpen));
+    $('#monthBody').hidden = !ui.monthOpen;
+    if (!ui.monthOpen) return;
+
+    $$('.month-seg button').forEach(function (b) {
+      var on = b.dataset.id === ui.monthStyle;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+
+    var n = days.length, pick = ui.monthPick;
+    if (pick != null && (pick < 0 || pick >= n)) pick = ui.monthPick = null;
+    var most = Math.max.apply(null, days.map(function (x) { return x.m; }));
+    var top = Math.max(60, Math.ceil(most / 30) * 30);   // whole half-hours, at least an hour
+    var pct = function (m) { return (m / top) * 100; };
+    var xPct = function (i) { return ((i + 0.5) / n) * 100; };
+
+    var plot = '<div class="month-grid" style="top:0"><span>' + dur(top) + '</span></div>' +
+      '<div class="month-grid" style="top:50%"><span>' + dur(top / 2) + '</span></div>';
+
+    if (ui.monthStyle === 'line') {
+      var pts = days.map(function (x, i) { return ((i + 0.5) * 10) + ',' + (100 - pct(x.m)).toFixed(2); });
+      plot += '<svg class="month-svg" viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">' +
+        '<polygon class="area" points="5,100 ' + pts.join(' ') + ' 295,100"></polygon>' +
+        '<polyline class="ln" vector-effect="non-scaling-stroke" points="' + pts.join(' ') + '"></polyline></svg>';
+      if (pick != null) plot += '<div class="month-guide" style="left:' + xPct(pick) + '%"></div>';
+      plot += '<div class="month-dot" style="left:' + xPct(n - 1) + '%;bottom:' + pct(days[n - 1].m) + '%"></div>';
+      if (pick != null && pick !== n - 1) {
+        plot += '<div class="month-dot sel" style="left:' + xPct(pick) + '%;bottom:' + pct(days[pick].m) + '%"></div>';
+      }
+    } else {
+      plot += '<div class="month-bars" aria-hidden="true">' + days.map(function (x, i) {
+        var cls = i === pick ? 'sel' : i === n - 1 ? 'today' : x.m ? 'has' : '';
+        return '<i class="' + cls + '" style="height:' + Math.max(2, pct(x.m)) + '%"></i>';
+      }).join('') + '</div>';
+    }
+    plot += '<div class="month-hits">' + days.map(function (x, i) {
+      return '<span data-action="month-pick" data-id="' + i + '" title="' + esc(dayName(x.d) + ': ' + (x.m ? dur(x.m) : 'nothing')) + '"></span>';
+    }).join('') + '</div>';
+
+    var axis = [0, 7, 14, 21, n - 1].map(function (i) {
+      var d = days[i].d;
+      var txt = i === n - 1 ? 'Today' : d.getDate() + ' ' + d.toLocaleString('en-IE', { month: 'short' });
+      return '<span style="left:' + xPct(i) + '%">' + txt + '</span>';
+    }).join('');
+
+    var chart = $('#monthChart');
+    chart.innerHTML = '<div class="month-plot">' + plot + '</div><div class="month-axis" aria-hidden="true">' + axis + '</div>';
+    var studied = days.filter(function (x) { return x.m; }).length;
+    chart.setAttribute('role', 'img');
+    chart.setAttribute('tabindex', '0');
+    chart.setAttribute('aria-label', 'Study over the last 30 days: ' + (total ? dur(total) + ' across ' + studied + ' days' : 'none logged') +
+      '. Use the left and right arrow keys to read each day.');
+
+    var read;
+    if (pick != null) {
+      var p = days[pick];
+      read = '<b>' + esc(dayName(p.d)) + '</b> · ' + (p.m ? dur(p.m) : 'nothing logged');
+    } else if (most) {
+      var best = days.reduce(function (a, x) { return x.m > a.m ? x : a; });
+      read = 'Best day: <b>' + esc(dayName(best.d)) + '</b> · ' + dur(best.m) + ' · Daily average ' + dur(total / n) + '. Tap a day to see it.';
+    } else {
+      read = 'No study logged in the last 30 days yet.';
+    }
+    $('#monthRead').innerHTML = read;
   }
 
   function fmtDate(iso) {
@@ -3161,6 +3269,22 @@
         else renderSyllabus();
         break;
       }
+      case 'toggle-month':
+        ui.monthOpen = !ui.monthOpen;
+        ui.monthPick = null;
+        writePref(MONTH_PREF, { open: ui.monthOpen, style: ui.monthStyle });
+        renderMonth();
+        break;
+      case 'month-style':
+        ui.monthStyle = id === 'line' ? 'line' : 'bar';
+        writePref(MONTH_PREF, { open: ui.monthOpen, style: ui.monthStyle });
+        renderMonth();
+        break;
+      case 'month-pick':
+        ui.monthPick = ui.monthPick === +id ? null : +id;
+        renderMonth();
+        break;
+
       case 'toggle-sec': {
         ui.openSecs[id] = !ui.openSecs[id];
         var sec = el.closest('.sec');
@@ -3548,6 +3672,17 @@
       renderPlan();
     });
     $('#btnAddHw').addEventListener('click', function () { homeworkModal(null); });
+    /* Arrow keys step through the 30-day chart a day at a time. */
+    $('#monthChart').addEventListener('keydown', function (e) {
+      var step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (e.key === 'Home') step = -99;
+      if (e.key === 'End') step = 99;
+      if (!step) return;
+      e.preventDefault();
+      var cur = ui.monthPick == null ? (step < 0 ? 30 : -1) : ui.monthPick;
+      ui.monthPick = Math.max(0, Math.min(29, cur + step));
+      renderMonth();
+    });
     $('#btnToggleDone').addEventListener('click', function () { ui.showDone = !ui.showDone; renderHomework(); });
     $('#btnAddBlock').addEventListener('click', blockModal);
     $('#btnAutoPlan').addEventListener('click', autoPlan);

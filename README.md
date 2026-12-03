@@ -142,8 +142,10 @@ awake. Escape or *Leave focus mode* returns.
 time, and to write down what you actually covered and what to redo. Every timed
 session also ends on the recall-then-rate card described under Today.
 
-**Stats** — minutes per day this week, day streak, 30-day average, hours by subject and
-homework completed, plus three exam-facing cards:
+**Stats** — minutes per day this week, with a fold-out *Last 30 days* chart underneath
+(bar chart or line graph, remembered per device; tap a day, or use the arrow keys, to
+read it), day streak, 30-day average, hours by subject and homework completed, plus
+three exam-facing cards:
 
 - **Test results** — log mocks, Christmas and summer tests, class tests, orals and
   practicals as a percentage. Each one shows the grade it converts to and the change on
