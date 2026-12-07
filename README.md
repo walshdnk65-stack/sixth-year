@@ -266,17 +266,23 @@ wipes everything on that device, so export (or sync) before you switch device.
 
 ### Sync between devices
 
-**First device (the computer):** Setup → *Sync with your phone*, type your email, and
-Supabase emails a *Sign in* link. Click it and the app opens signed in. (If the email
-opens in a different browser from the one you use the app in, copy the link and paste
-it into the box the app shows instead.)
+**First device, no email (anyone):** Setup → *Sync your devices* → *Start syncing*.
+That device gets a new private sync account and its data goes up to it. There is no
+email or password, so the only way into the account is from a device already linked to
+it: link a second device soon, and sign out with care (the app warns).
 
-**Phone:** no email. On the signed-in computer, tap *Link my phone*: it shows an
-8-character code, good once for 10 minutes. On the phone, open the installed app →
-Setup → *Sync with your phone* → *I have a code*, and type it in. This matters on an
-iPhone, where anything opened from an email lands in Safari, whose storage is separate
-from the app on the Home Screen — and holding a link to copy it shows a preview that
-uses the one-time link up.
+**First device, with email (the owner):** Setup → *Sync your devices* → *Sign in with
+email instead*, type the email, and Supabase emails a *Sign in* link. Click it and the
+app opens signed in. (If the email opens in a different browser from the one you use
+the app in, copy the link and paste it into the box the app shows instead.) This only
+works for the Supabase project owner's address until a custom email sender is set up.
+
+**Every other device:** no email. On a device that is already syncing, tap *Link another
+device*: it shows an 8-character code, good once for 10 minutes. On the new device, open
+the installed app → Setup → *Sync your devices* → *I have a code*, and type it in. This
+matters on an iPhone, where anything opened from an email lands in Safari, whose storage
+is separate from the app on the Home Screen — and holding a link to copy it shows a
+preview that uses the one-time link up.
 
 From then on, what you add on one device appears on the others within a couple of
 seconds while they are open, or as soon as they are next opened.
@@ -300,8 +306,10 @@ seconds while they are open, or as soon as they are next opened.
 The server side is one table, `public.records` (account, key, data, deleted, updated_at),
 in the Supabase project `sixth-year` (region eu-west-1). Row-level security means a
 signed-in device can only read and write its own account's rows; nobody else, signed in
-or not, can see them. A phone linked with a code signs in anonymously (Authentication →
-Sign In / Providers → *Allow anonymous sign-ins* must be on) and is recorded in
+or not, can see them. *Start syncing* and linking with a code both use anonymous
+sign-ins (Authentication → Sign In / Providers → *Allow anonymous sign-ins* must be on).
+A *Start syncing* device's own sign-in is the account; a device linked with a code is
+recorded in
 `public.device_links` as belonging to the account; `public.account_id()` gives the
 account for whoever is asking. Codes are kept only as hashes in `public.pair_codes`,
 made by `create_pair_code()` and spent by `claim_pair_code()`; neither table can be read
@@ -312,7 +320,9 @@ if sync says it cannot reach the server, restore the project from the Supabase d
 
 The link takes you to the project's *Site URL* (Dashboard → Authentication → URL
 Configuration), set to `https://walshdnk65-stack.github.io/sixth-year/`; if the app ever
-moves, change it there. Supabase's built-in email sender only delivers to the project
+moves, change it there. The app is also deployed by Vercel from `main` to
+`https://sixth-year.vercel.app/`, which is on the same page's list of redirect URLs so a
+link asked for there comes back there. Supabase's built-in email sender only delivers to the project
 owner's address and only a few emails an hour, which is fine for one student; a custom
 SMTP sender lifts both limits (and lets the email be edited to send a code instead).
 

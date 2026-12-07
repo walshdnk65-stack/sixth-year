@@ -1184,6 +1184,20 @@ body.focus-on .toast { top: calc(10px + env(safe-area-inset-top)); bottom: auto;
 .sync-steps { margin: 0 0 12px; padding-left: 18px; color: var(--dim); font-size: 13px; }
 .sync-steps li + li { margin-top: 6px; }
 .sync-sub { font-size: 12.5px; font-weight: 620; color: var(--dim); margin: 0 0 8px; }
+.sync-warn { background: var(--info-soft); color: var(--text); border-radius: var(--r-sm); padding: 10px 12px; }
+.sync-more { border-top: 1px solid var(--border); padding-top: 12px; }
+.sync-more summary {
+  min-height: 32px; display: flex; align-items: center; gap: 8px;
+  color: var(--dim); font-size: 13px; font-weight: 560; cursor: pointer; list-style: none;
+}
+.sync-more summary::-webkit-details-marker { display: none; }
+.sync-more summary::before {
+  content: ""; width: 7px; height: 7px; margin: 0 2px 2px 2px;
+  border-right: 2px solid var(--dim); border-bottom: 2px solid var(--dim);
+  transform: rotate(-45deg); transition: transform 0.15s ease;
+}
+.sync-more[open] summary::before { transform: rotate(45deg); }
+.sync-more[open] summary { margin-bottom: 10px; }
 .pair-box { background: var(--info-soft); border-radius: var(--r); padding: 12px; margin-bottom: 10px; }
 .pair-code {
   font: 650 30px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.12em;

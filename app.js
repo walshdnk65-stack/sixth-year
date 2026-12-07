@@ -2299,20 +2299,24 @@
         : st.phase === 'error' ? 'Could not sync: ' + st.error
         : st.at ? 'Last synced ' + agoText(st.at) + '.' : 'Not synced yet.';
       var showCode = ui.pairCode && Date.now() < ui.pairUntil;
+      var email = Sync.email();
       el.innerHTML =
-        '<p class="hint">Signed in as <b>' + esc(Sync.email() || 'your account') + '</b>. What you add here shows up on your other signed-in devices within seconds, and theirs here.</p>' +
+        (email
+          ? '<p class="hint">Signed in as <b>' + esc(email) + '</b>. What you add here shows up on your other signed-in devices within seconds, and theirs here.</p>'
+          : '<p class="hint">Syncing is on, with a private account that has no email. What you add here shows up on your linked devices within seconds, and theirs here.</p>' +
+            '<p class="hint sync-warn">With no email, the only way into this account is from a device already linked to it. Link a second device so a lost or reset phone does not take your synced data with it.</p>') +
         '<p class="sync-line' + (st.phase === 'error' ? ' bad' : '') + '">' + esc(line) + '</p>' +
         (showCode
-          ? '<div class="pair-box"><p class="hint">On your phone, open the app → <b>Setup</b> → <b>Sync with your phone</b> → <b>I have a code</b>, and type:</p>' +
+          ? '<div class="pair-box"><p class="hint">On your other device, open the app → <b>Setup</b> → <b>Sync your devices</b> → <b>I have a code</b>, and type:</p>' +
               '<div class="pair-code" aria-label="Code ' + esc(ui.pairCode.split('').join(' ')) + '">' + esc(ui.pairCode.slice(0, 4) + '-' + ui.pairCode.slice(4)) + '</div>' +
               '<p class="hint" style="margin:0">It works once, for 10 minutes.</p>' +
               '<div class="row" style="margin-top:10px"><button class="btn subtle block" data-action="sync-hide-code">Done</button></div></div>'
-          : '<div class="row" style="margin-bottom:8px"><button class="btn primary block" data-action="sync-make-code">Link my phone</button></div>') +
+          : '<div class="row" style="margin-bottom:8px"><button class="btn primary block" data-action="sync-make-code">Link another device</button></div>') +
         '<div class="row"><button class="btn subtle grow" data-action="sync-now">Sync now</button>' +
         '<button class="btn ghost" data-action="sync-signout">Sign out</button></div>';
     } else if (ui.syncStep === 'pair') {
       el.innerHTML =
-        '<p class="hint">On your computer (or whichever device is already signed in), go to <b>Setup</b> → <b>Sync with your phone</b> → <b>Link my phone</b>. Type the code it shows:</p>' +
+        '<p class="hint">On the device that is already syncing, go to <b>Setup</b> → <b>Sync your devices</b> → <b>Link another device</b>. Type the code it shows:</p>' +
         '<label class="field"><span>Code</span><input id="syncPair" class="pair-input" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12" placeholder="ABCD-EFGH"></label>' +
         '<div class="row" style="margin-top:12px"><button class="btn primary grow" data-action="sync-pair">Link this device</button>' +
         '<button class="btn ghost" data-action="sync-restart">Back</button></div>';
@@ -2321,19 +2325,23 @@
         '<p class="hint">We emailed a sign-in link to <b>' + esc(ui.syncEmail) + '</b>. It can take a minute — check spam too.</p>' +
         '<ul class="sync-steps">' +
           '<li>Open the email <b>on this computer</b> and click <i>Sign in</i>. The app opens, signed in.</li>' +
-          '<li>For your phone, skip the email: once this computer is signed in, tap <i>Link my phone</i> here and type the code into the phone.</li>' +
+          '<li>For your phone, skip the email: once this computer is signed in, tap <i>Link another device</i> here and type the code into the phone.</li>' +
         '</ul>' +
         '<label class="field"><span>Or paste the link from the email</span><input id="syncLink" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link here"></label>' +
         '<div class="row" style="margin-top:12px"><button class="btn primary grow" data-action="sync-verify">Sign in</button>' +
         '<button class="btn ghost" data-action="sync-restart">Different email</button></div>';
     } else {
       el.innerHTML =
-        '<p class="hint">Keep your computer and phone the same, live.' + (st.error ? ' <b>' + esc(st.error) + '</b>' : '') + '</p>' +
-        '<p class="sync-sub">Already signed in on another device?</p>' +
-        '<div class="row" style="margin-bottom:16px"><button class="btn primary block" data-action="sync-code-step">I have a code</button></div>' +
-        '<p class="sync-sub">First device (your computer)</p>' +
-        '<label class="field"><span>Email</span><input id="syncEmail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="' + esc(ui.syncEmail || '') + '"></label>' +
-        '<div class="row" style="margin-top:12px"><button class="btn subtle block" data-action="sync-send">Email me a sign-in link</button></div>';
+        '<p class="hint">Keep your phone, computer and any other device the same, live.' + (st.error ? ' <b>' + esc(st.error) + '</b>' : '') + '</p>' +
+        '<p class="sync-sub">Already syncing on another device?</p>' +
+        '<div class="row" style="margin-bottom:16px"><button class="btn subtle block" data-action="sync-code-step">I have a code</button></div>' +
+        '<p class="sync-sub">Starting on this device?</p>' +
+        '<p class="hint">Saves what is on this device to a new private sync account. No email or password needed — you add your other devices with a code.</p>' +
+        '<div class="row" style="margin-bottom:16px"><button class="btn primary block" data-action="sync-start">Start syncing</button></div>' +
+        '<details class="sync-more"' + (ui.syncEmail ? ' open' : '') + '><summary>Sign in with email instead</summary>' +
+          '<label class="field"><span>Email</span><input id="syncEmail" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com" value="' + esc(ui.syncEmail || '') + '"></label>' +
+          '<div class="row" style="margin-top:12px"><button class="btn subtle block" data-action="sync-send">Email me a sign-in link</button></div>' +
+        '</details>';
     }
   }
 
@@ -3411,10 +3419,25 @@
         }, function (e) {
           el.disabled = false;
           el.textContent = 'Email me a sign-in link';
-          toast(syncError(e));
+          toast(e && e.body && e.body.error_code === 'email_address_not_authorized'
+            ? 'Email sign-in is not available for that address — use Start syncing instead.' : syncError(e));
         });
         break;
       }
+      case 'sync-start':
+        el.disabled = true;
+        el.textContent = 'Starting…';
+        Sync.start().then(function () {
+          renderSync();
+          renderDataStatus();
+        }, function (e) {
+          if (Sync.signedIn()) { renderSync(); return; }   // started; the first sync failed and will retry
+          el.disabled = false;
+          el.textContent = 'Start syncing';
+          toast(e && e.body && e.body.error_code === 'anonymous_provider_disabled'
+            ? 'Syncing without an email is not switched on yet.' : syncError(e));
+        });
+        break;
       case 'sync-verify': {
         var link = $('#syncLink').value.trim();
         if (!link) { toast('Paste the link from the email first'); break; }
@@ -3468,7 +3491,7 @@
           ui.pairTimer = setTimeout(function () { ui.pairCode = null; if (ui.view === 'setup') renderSync(); }, 10 * 60e3);
         }, function (e) {
           el.disabled = false;
-          el.textContent = 'Link my phone';
+          el.textContent = 'Link another device';
           toast(syncError(e));
         });
         break;
@@ -3480,7 +3503,11 @@
         Sync.now();
         break;
       case 'sync-signout':
-        if (confirm('Sign out of sync on this device? Your data stays here, but changes stop syncing.')) {
+        if (confirm(Sync.email()
+          ? 'Sign out of sync on this device? Your data stays here, but changes stop syncing.'
+          : 'Sign out of sync on this device? Your data stays here, but changes stop syncing.\n\n' +
+            'This account has no email: once a device signs out it cannot get back in, except with a code from another linked device. ' +
+            'If this is your only linked device, the synced copy is lost for good.')) {
           Sync.signOut();
           renderSync();
           renderDataStatus();

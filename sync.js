@@ -519,6 +519,20 @@
     });
   }
 
+  /* Syncing with no email at all: this device gets a sign-in of its own (an
+     anonymous one), and that becomes a new, empty account that this device's
+     data goes up to. Other devices join it with codes. With no email there is
+     no way back in from a fresh device, so the app warns about signing out. */
+  var starting = null;
+  function startAccount() {
+    if (signedIn()) return Promise.resolve();
+    if (starting) return starting;
+    starting = request('/auth/v1/signup', { method: 'POST', body: {} }).then(signedInWith);
+    starting.then(clearStart, clearStart);
+    return starting;
+  }
+  function clearStart() { starting = null; }
+
   function dropSession(message) {
     closeLive();
     writeJSON(AUTH_KEY, null);
@@ -599,6 +613,7 @@
     email: function () { var a = auth(); return a && a.user ? (a.user.email || a.accountEmail || '') : ''; },
     makeCode: makeCode,
     useCode: useCode,
+    start: startAccount,
     status: function () { return status; },
     deviceKeys: DEVICE_PROFILE.slice(),
     /* For tests and for the curious. */
