@@ -1,9 +1,9 @@
 /* Service worker: offline shell + reminders that fire when the app is closed. */
-importScripts('./store.js?v=28');
+importScripts('./store.js?v=29');
 
-var CACHE = 'sixth-year-v28';
+var CACHE = 'sixth-year-v29';
 var SHELL = [
-  './', './index.html', './app.css?v=28', './app.js?v=28', './store.js?v=28', './sync.js?v=28', './syllabus.js?v=28',
+  './', './index.html', './app.css?v=29', './app.js?v=29', './store.js?v=29', './sync.js?v=29', './syllabus.js?v=29',
   './manifest.webmanifest', './icon.svg', './icon-maskable.svg', './badge.svg',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './badge-96.png'
 ];
@@ -74,15 +74,24 @@ self.addEventListener('message', function (e) {
   if (e.data && e.data.type === 'check-reminders') e.waitUntil(showReminders());
 });
 
-/* Real server-sent push, if a push server is ever wired up. */
+/* Reminders sent by the server (see supabase/functions/push-reminders). A push
+   must always show something, so one the open app has already shown is shown
+   again quietly under the same tag (replacing it) rather than skipped. */
 self.addEventListener('push', function (e) {
-  var payload = { title: 'Sixth Year', body: 'You have something due.', view: 'today' };
-  try { if (e.data) payload = Object.assign(payload, e.data.json()); } catch (err) {
-    if (e.data) payload.body = e.data.text();
+  var p = { title: 'Sixth Year', body: 'You have something due.', view: 'today' };
+  try { if (e.data) p = Object.assign(p, e.data.json()); } catch (err) {
+    if (e.data) p.body = e.data.text();
   }
-  e.waitUntil(self.registration.showNotification(payload.title, {
-    body: payload.body, icon: './icon-192.png', badge: './badge-96.png',
-    tag: payload.tag || 'push', data: { view: payload.view || 'today' }
+  var tag = p.tag || p.key || 'push';
+  e.waitUntil(ReminderQueue.all().catch(function () { return []; }).then(function (items) {
+    var already = !!p.key && items.some(function (r) { return r.key === p.key && r.fired; });
+    return self.registration.showNotification(p.title, {
+      body: p.body, icon: './icon-192.png', badge: './badge-96.png',
+      tag: tag, renotify: !already, silent: already,
+      data: { view: p.view || 'today', key: p.key }
+    }).then(function () {
+      if (p.key && !already) return ReminderQueue.markFired([p.key]).catch(function () {});
+    });
   }));
 });
 

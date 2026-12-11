@@ -204,11 +204,14 @@ Tap the bell in the header (it carries a red dot until reminders are on), or
 
 How they are delivered, in order of preference:
 
-1. **Scheduled notifications** (`TimestampTrigger`) where the browser supports them —
+1. **Server push** — the device hands its next fortnight of reminders to the server,
+   which sends each one at its time as a Web Push notification. This is the one that
+   works with the app fully closed, and the only one an iPhone has (see below).
+2. **Scheduled notifications** (`TimestampTrigger`) where the browser supports them —
    these fire at the right moment even with the app closed.
-2. **Background sync** — the service worker is registered for `periodicsync` and checks
+3. **Background sync** — the service worker is registered for `periodicsync` and checks
    the reminder queue when the browser wakes it (Chrome on Android, installed PWAs).
-3. **Foreground catch-up** — whenever the app is open or you return to it, anything
+4. **Foreground catch-up** — whenever the app is open or you return to it, anything
    that came due in the last ten minutes fires immediately.
 
 A reminder is never sent more than ten minutes late. If the phone was off, or the browser
@@ -220,11 +223,31 @@ service worker can read it.
 
 ### Server push
 
-`sw.js` has a `push` handler, so true server-sent Web Push works if you ever put a
-backend behind it: subscribe with `registration.pushManager.subscribe()` using your
-VAPID public key, store the subscription, and POST
-`{ "title": "...", "body": "...", "view": "homework" }` to it. Without a server there is
-nothing to push from — which is why the scheduling above is done on the device instead.
+Turning notifications on (or opening the app with them on) subscribes the device with
+`pushManager.subscribe()` and uploads its reminders through `set_push_schedule()`, a
+public database function in the same Supabase project. No account is needed: the
+subscription is all the server knows the device by. The list is re-sent whenever a
+reminder changes, and at least every six hours when the app is opened, so the server
+always has the next fortnight. *Test* in Setup also asks the server for one test push
+(`push_test()`), which arrives within a minute — close the app to see it.
+
+On the server:
+
+- `push.subs` and `push.queue` hold subscriptions and upcoming reminders, in a `push`
+  schema the API does not expose; only the functions above can write to them, and they
+  only accept subscriptions from the real push services (Apple, Google, Mozilla,
+  Microsoft).
+- A `pg_cron` job, `push-reminders`, runs every minute. If anything is due it calls the
+  Edge Function `push-reminders` (`supabase/functions/push-reminders/index.ts`), which
+  sends it with the `web-push` library. Reminders more than ten minutes late are
+  dropped, as on the device; a subscription the phone has thrown away is deleted.
+- The function made the app's VAPID keys itself on its first run and keeps them in
+  `push.config`, with the secret that the cron job sends to prove the call is its own.
+  Nobody needs to copy keys anywhere. To change the function, redeploy that file (from
+  the Supabase dashboard or `supabase functions deploy push-reminders --no-verify-jwt`).
+
+If a reminder has already been shown by the open app, the push for it replaces it
+quietly instead of buzzing twice.
 
 ### Phone notes
 
@@ -232,7 +255,8 @@ nothing to push from — which is why the scheduling above is done on the device
   notifications. Background reminders work best once installed.
 - **iPhone/Safari**: Share → *Add to Home Screen*, then open it from the home screen and
   allow notifications. iOS 16.4 or later is required, and iOS only delivers
-  notifications to installed web apps.
+  notifications to installed web apps. Setup says *Reminders reach this device even
+  when the app is closed* once the phone is subscribed for server push.
 
 ## Files
 
@@ -245,6 +269,7 @@ nothing to push from — which is why the scheduling above is done on the device
 | `store.js` | IndexedDB reminder queue shared with the service worker |
 | `sync.js` | Sign-in by emailed code, and live sync between devices through Supabase |
 | `sw.js` | Offline cache, background reminders, notification clicks, push |
+| `supabase/functions/push-reminders/index.ts` | The Edge Function that sends due reminders as Web Push |
 | `manifest.webmanifest` | Install metadata |
 | `icon.svg`, `icon-maskable.svg`, `badge.svg` | The logo, as drawn |
 | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `badge-96.png` | The same artwork as PNG, for the places that will not take SVG: the iPhone Home Screen, some Android installs and notifications. Redraw them if the SVGs change |

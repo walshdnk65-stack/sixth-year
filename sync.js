@@ -614,6 +614,8 @@
     makeCode: makeCode,
     useCode: useCode,
     start: startAccount,
+    /* Public server functions that need no account (push reminders). */
+    rpc: function (name, body) { return request('/rest/v1/rpc/' + name, { method: 'POST', body: body || {} }); },
     status: function () { return status; },
     deviceKeys: DEVICE_PROFILE.slice(),
     /* For tests and for the curious. */

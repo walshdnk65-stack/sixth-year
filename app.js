@@ -2459,7 +2459,18 @@
       default: 'Notifications are not switched on yet.',
       unsupported: 'This browser does not support notifications.'
     }[perm];
-    if (perm === 'granted' && !navigator.serviceWorker) msg += ' Serve the app over http(s) for background reminders.';
+    if (perm === 'unsupported' && isIOS() && !isStandalone()) {
+      msg = 'On iPhone, reminders need the app on your Home Screen (Share → Add to Home Screen). Open it from there and turn them on here.';
+    } else if (perm === 'granted' && !navigator.serviceWorker) {
+      msg += ' Serve the app over http(s) for background reminders.';
+    } else if (perm === 'granted') {
+      msg = {
+        on: 'Notifications are on. Reminders reach this device even when the app is closed.',
+        error: 'Notifications are on, but the reminder server could not be reached, so for now they only arrive while the app is open. It tries again next time you open the app.',
+        off: pushSupported() ? 'Notifications are on. Connecting to the reminder server…'
+          : 'Notifications are on. This browser only shows them while the app is open.'
+      }[pushState];
+    }
     $('#permState').textContent = msg;
   }
 
@@ -2872,8 +2883,14 @@
 
   function askPermission() {
     if (!('Notification' in window)) { toast('This browser has no notifications'); return Promise.resolve('unsupported'); }
-    if (Notification.permission === 'granted') { toast('Reminders are already on'); return Promise.resolve('granted'); }
+    if (Notification.permission === 'granted') {
+      toast('Reminders are already on');
+      syncPush(true);
+      return Promise.resolve('granted');
+    }
+    /* iPhone only allows subscribing from a tap, so it starts here and not later. */
     return Notification.requestPermission().then(function (p) {
+      if (p === 'granted') syncPush(true);
       renderHeader();
       if (ui.view === 'setup') renderSetup();
       if (p === 'granted') {
@@ -2992,6 +3009,7 @@
     var sig = JSON.stringify(items) + '|' + (('Notification' in window) ? Notification.permission : '') + '|' + !!swReg;
     if (sig === lastReminderSig) return fireDueReminders();
     lastReminderSig = sig;
+    queuePushSync();
     return ReminderQueue.sync(items)
       .then(scheduleTriggers)
       .then(fireDueReminders)
@@ -3038,6 +3056,95 @@
     };
     if (swReg) swReg.showNotification(r.title, opts);
     else try { new Notification(r.title, opts); } catch (e) { /* ignore */ }
+  }
+
+  /* Push: this device's reminders for the next fortnight are kept on the
+     server, which sends each one at its time, so they arrive with the app
+     closed (on an iPhone that is the only way). No account is needed: the
+     subscription itself is what the server knows the device by. */
+  var pushKey = null;        // the server's public key, fetched once per load
+  var pushSent = null;       // what was last uploaded, to skip uploads that change nothing
+  var pushState = 'off';     // off | on | error
+  var pushTimer = 0;
+  var pushAt = 0;            // when the server was last brought up to date
+
+  function pushSupported() {
+    return !!(swReg && swReg.pushManager && window.Sync && Sync.rpc && ('Notification' in window));
+  }
+
+  function base64urlBytes(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var raw = atob(s), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function sameKey(buf, bytes) {
+    if (!buf) return false;
+    var a = new Uint8Array(buf);
+    if (a.length !== bytes.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== bytes[i]) return false;
+    return true;
+  }
+
+  /* This device's subscription, made (or remade, if it was made with another key) as needed. */
+  function pushSubscription() {
+    var keyReady = pushKey ? Promise.resolve(pushKey) : Sync.rpc('push_public_key').then(function (k) {
+      if (!k) throw new Error('The reminder server has no key yet');
+      pushKey = k;
+      return k;
+    });
+    return keyReady.then(function (k) {
+      var bytes = base64urlBytes(k);
+      return swReg.pushManager.getSubscription().then(function (sub) {
+        if (sub && sameKey(sub.options && sub.options.applicationServerKey, bytes)) return sub;
+        return (sub ? sub.unsubscribe().catch(function () {}) : Promise.resolve()).then(function () {
+          return swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+        });
+      });
+    });
+  }
+
+  function setPushState(s) {
+    if (pushState === s) return;
+    pushState = s;
+    if (ui.view === 'setup') renderSetup();
+  }
+
+  /* Hand the server this device's upcoming reminders. */
+  function syncPush(force) {
+    clearTimeout(pushTimer);
+    if (!pushSupported() || Notification.permission !== 'granted') { setPushState('off'); return Promise.resolve(null); }
+    var items = buildReminders();
+    return pushSubscription().then(function (sub) {
+      var json = sub.toJSON();
+      var sig = json.endpoint + '|' + JSON.stringify(items);
+      if (!force && sig === pushSent) { setPushState('on'); return json; }
+      return Sync.rpc('set_push_schedule', { sub: json, items: items }).then(function () {
+        pushSent = sig;
+        pushAt = Date.now();
+        setPushState('on');
+        return json;
+      });
+    }).catch(function () {
+      pushSent = null;
+      setPushState('error');
+      return null;
+    });
+  }
+
+  /* Many edits come in a burst; upload once they settle. */
+  function queuePushSync() {
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(syncPush, 2000);
+  }
+
+  function sendTestPush() {
+    return syncPush().then(function (sub) {
+      if (!sub) return false;
+      return Sync.rpc('push_test', { sub: sub }).then(function () { return true; }, function () { return false; });
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -3797,7 +3904,12 @@
     $('#btnEnableNtf').addEventListener('click', askPermission);
     $('#btnTestNtf').addEventListener('click', function () {
       askPermission().then(function (p) {
-        if (p === 'granted') notifyNow('Test reminder', 'This is what your homework reminders will look like.', 'today');
+        if (p !== 'granted') return;
+        notifyNow('Test reminder', 'This is what your homework reminders will look like.', 'today');
+        if (pushSupported()) sendTestPush().then(function (ok) {
+          toast(ok ? 'A second test comes from the server within a minute — close the app to see it'
+                   : 'Could not reach the reminder server — reminders only arrive while the app is open');
+        });
       });
     });
 
@@ -3846,6 +3958,8 @@
         if (document.body.classList.contains('focus-on')) requestWakeLock();
         applyUpdate();
         checkForUpdate();
+        /* Keep the server's fortnight of reminders topped up. */
+        if (Date.now() - pushAt > 6 * 3600e3) syncPush();
       }
     });
 
